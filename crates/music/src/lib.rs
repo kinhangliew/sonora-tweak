@@ -52,8 +52,8 @@ pub use models::{
     ImportedPlaylist, Lyrics, LyricsAttribution, LyricsHit, LyricsLane, LyricsLine, LyricsQuery,
     LyricsSubmitter, LyricsWord, Meta, Mixed, OutlineEntry, PinOutcome, PinTarget, PinTargetKind,
     Playlist, PlaylistDetail, PlaylistFolder, Plays, RadioStation, ReleaseType, RomanizedText,
-    SavedArtist, ScanDepth, ScanReport, SectionLink, SkipSegment, StationDraft, Track, TrackKey,
-    TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail, UserProfile, Voice,
+    SavedArtist, ScanDepth, ScanReport, SearchPage, SectionLink, SkipSegment, StationDraft, Track,
+    TrackKey, TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail, UserProfile, Voice,
     WritingSystem, share_text,
 };
 pub use redact::redact;
@@ -546,6 +546,58 @@ pub trait MusicApi: Send + Sync {
     /// the songs and albums it found.
     async fn search_artists(&self, _query: &str) -> Result<Vec<SavedArtist>> {
         Ok(Vec::new())
+    }
+
+    /// One page of the songs `query` finds, and the cursor of the page after it.
+    ///
+    /// The search page asks for the first page only, and the page a hit's "show all" opens
+    /// asks for the ones after it. A provider that cannot page keeps this default, which hands
+    /// over what `search` found as the one and only page.
+    async fn search_tracks_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<Track>> {
+        match cursor {
+            Some(_) => Ok(SearchPage::default()),
+            None => Ok(SearchPage::whole(self.search(query).await?)),
+        }
+    }
+
+    /// One page of the albums `query` finds, and the cursor of the page after it.
+    async fn search_albums_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<Album>> {
+        match cursor {
+            Some(_) => Ok(SearchPage::default()),
+            None => Ok(SearchPage::whole(self.search_albums(query).await?)),
+        }
+    }
+
+    /// One page of the artists `query` finds, and the cursor of the page after it.
+    async fn search_artists_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<SavedArtist>> {
+        match cursor {
+            Some(_) => Ok(SearchPage::default()),
+            None => Ok(SearchPage::whole(self.search_artists(query).await?)),
+        }
+    }
+
+    /// One page of the playlists `query` finds, and the cursor of the page after it.
+    async fn search_playlists_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<Playlist>> {
+        match cursor {
+            Some(_) => Ok(SearchPage::default()),
+            None => Ok(SearchPage::whole(self.search_playlists(query).await?)),
+        }
     }
 
     /// Songs, albums, playlists and artists for `query`, which is what the search page and the

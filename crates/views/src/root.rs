@@ -13,7 +13,7 @@ use router::{Destination, LibraryTab, NavigationEvent, back, forward, navigate};
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
     Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
-    Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
+    Search, SearchMore, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
@@ -29,6 +29,7 @@ use crate::chrome::{
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
 use crate::screens::search::SearchView;
+use crate::screens::search_more::SearchMoreView;
 use crate::screens::settings::SettingsHeader;
 use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
@@ -79,6 +80,8 @@ struct Screens {
     playlist_detail: Option<Entity<Detail>>,
     folder: Option<Entity<FolderView>>,
     search: Entity<SearchView>,
+    /// The page a search's "show all" opens, listing one kind of hit a provider page at a time.
+    search_more: Entity<SearchMoreView>,
     genres: Entity<Genres>,
     genre: Option<Entity<GenreView>>,
     genre_detail: Option<Entity<GenreDetails>>,
@@ -170,6 +173,7 @@ impl RootView {
 
 enum Focus {
     Search,
+    SearchMore,
     Workspace,
     Fullscreen,
 }
@@ -337,6 +341,8 @@ impl Root {
                 cx,
             )
         });
+        let more = cx.new(|cx| SearchMore::new(session.clone(), io.clone(), cx));
+        let search_more = cx.new(|cx| SearchMoreView::new(more, playback.clone(), cx));
 
         let settings = cx.new(|cx| SettingsView::new(session.clone(), playback.clone(), cx));
         let equalizer = Sonora::global(cx).equalizer.clone();
@@ -476,6 +482,7 @@ impl Root {
                 playlist: None,
                 playlist_detail: None,
                 search,
+                search_more,
                 genres,
                 genre: None,
                 folder: None,
@@ -870,7 +877,8 @@ impl Root {
                 let library = library.clone();
                 Box::new(move |cx| library.read(cx).outlining(shelf, cx))
             }
-            Destination::Search
+            Destination::SearchMore { .. }
+            | Destination::Search
             | Destination::Settings(_)
             | Destination::Equalizer
             | Destination::Fullscreen
@@ -938,6 +946,10 @@ impl Root {
             Destination::Folder(id) => library.update(cx, |library, cx| {
                 library.refresh(Shelf::of(&routed(&id)), cx)
             }),
+            Destination::SearchMore { .. } => self
+                .screens
+                .search_more
+                .update(cx, |view, cx| view.reload(cx)),
             Destination::Search
             | Destination::Settings(_)
             | Destination::Equalizer
@@ -1166,6 +1178,7 @@ impl Root {
         // fullscreen or through history leaves the field alone.
         self.pending = Some(match (&destination, self.pending.take()) {
             (Destination::Search, Some(Focus::Search)) => Focus::Search,
+            (Destination::SearchMore { .. }, _) => Focus::SearchMore,
             _ => Focus::Workspace,
         });
 
@@ -1258,6 +1271,12 @@ impl Root {
             Destination::Search => {
                 self.screens.genres.update(cx, |genres, cx| genres.load(cx));
                 self.screens.search.clone().into()
+            }
+            Destination::SearchMore { query, scope } => {
+                self.screens
+                    .search_more
+                    .update(cx, |view, cx| view.open(&query, scope, cx));
+                self.screens.search_more.clone().into()
             }
             Destination::Equalizer => {
                 header = Some(self.screens.settings_header.clone().into());
@@ -1424,6 +1443,10 @@ impl Render for Root {
                 .screens
                 .search
                 .update(cx, |search, cx| search.focus(window, cx)),
+            Some(Focus::SearchMore) => self
+                .screens
+                .search_more
+                .update(cx, |view, cx| view.focus(window, cx)),
             Some(Focus::Workspace) => self
                 .shells
                 .workspace
