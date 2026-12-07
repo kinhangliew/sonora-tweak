@@ -1,0 +1,105 @@
+# A personal build of the fork: one macOS app bundle, ad hoc signed, no secrets needed.
+#
+# The official release workflow builds six targets, signs with a Developer ID certificate and
+# notarises the result. A fork has neither the certificate nor the API key, and needs only the
+# machine it runs on, so this one builds Apple silicon alone and signs ad hoc.
+
+name: fork build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  macos:
+    name: macOS app bundle
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      # rust-toolchain.toml pins the toolchain cargo runs, along with its components.
+      - name: rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fork-macos
+          cache-on-failure: true
+
+      # The bundle version stays numeric, so the fork's build is told apart through the metadata
+      # the app reads rather than through CFBundleShortVersionString.
+      - name: name the build
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "label=$version-fork.${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: build
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.label }}
+        run: |
+          set -euo pipefail
+          export SONORA_VERSION="$VERSION" SONORA_CHANNEL=stable SONORA_COMMIT="$GITHUB_SHA"
+          cargo build --release --locked --package sonora --target aarch64-apple-darwin
+
+      - name: assemble the bundle
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          LABEL: ${{ steps.meta.outputs.label }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p Sonora.app/Contents/MacOS Sonora.app/Contents/Resources
+          cp target/aarch64-apple-darwin/release/sonora Sonora.app/Contents/MacOS/sonora
+          chmod +x Sonora.app/Contents/MacOS/sonora
+
+          cp \
+            assets/macos/sonora.icns \
+            assets/macos/Assets.car \
+            Sonora.app/Contents/Resources/
+          cp COPYING Sonora.app/Contents/Resources/LICENSE
+
+          sed "s/@VERSION@/$VERSION/g" assets/macos/Info.plist > Sonora.app/Contents/Info.plist
+          plutil -lint Sonora.app/Contents/Info.plist
+
+          # The app reads its version and channel from here, not from the executable.
+          jq -n --arg version "$LABEL" --arg commit "$GITHUB_SHA" \
+            '{version: $version, channel: "stable", commit: $commit}' \
+            > Sonora.app/Contents/Resources/sonora-build.json
+
+      # No certificate in a fork: an ad hoc signature is enough to run a build of one's own.
+      - name: sign the bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          codesign --force --sign - Sonora.app
+          codesign --verify --strict --verbose=2 Sonora.app
+
+      - name: pack the bundle
+        shell: bash
+        env:
+          LABEL: ${{ steps.meta.outputs.label }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ditto -c -k --keepParent Sonora.app "dist/Sonora-$LABEL.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonora-macos
+          path: dist/*
+          if-no-files-found: error
