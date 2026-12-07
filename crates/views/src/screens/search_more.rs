@@ -356,6 +356,23 @@ impl Render for SearchMoreView {
                 .map(|(at, hit)| self.row(hit, at, total, &me, cx).into_any_element()),
         );
 
+        // The rows take every pixel the heading and the pager leave. A scroller left to size
+        // itself takes its content's height instead, which pushes the pager off the page.
+        let body = match self.notice(gutter, cx) {
+            Some(notice) => notice,
+            None => div()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    Scroller::new("search-more", &self.scrollbar)
+                        .top_inset(Chrome::sheet_corners(cx).top_right)
+                        .fade_top(FADE)
+                        .map(|this| gutter.pad(this))
+                        .child(list),
+                )
+                .into_any_element(),
+        };
+
         div()
             .flex()
             .flex_col()
@@ -367,17 +384,9 @@ impl Render for SearchMoreView {
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_by(-1, cx)))
             .on_action(cx.listener(|this, _: &Activate, _, cx| this.activate(cx)))
             .child(self.header(pad, cx))
-            .child(match self.notice(gutter, cx) {
-                Some(notice) => notice,
-                None => Scroller::new("search-more", &self.scrollbar)
-                    .bottom_inset(Chrome::track_bottom(cx))
-                    .top_inset(Chrome::sheet_corners(cx).top_right)
-                    .fade_top(FADE)
-                    .map(|this| gutter.pad(this))
-                    .child(list)
-                    .into_any_element(),
-            })
-            .child(self.pager(cx))
+            .child(body)
+            // The player bar floats over the foot of the page, so the pager gives it room.
+            .child(div().pb(Chrome::track_bottom(cx)).child(self.pager(cx)))
             .when_some(context_menu, |this, menu| this.child(menu))
     }
 }

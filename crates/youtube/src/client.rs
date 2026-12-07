@@ -530,7 +530,7 @@ impl MusicApi for YouTubeClient {
         query: &str,
         cursor: Option<&str>,
     ) -> Result<SearchPage<Track>> {
-        let page = search::tracks_page(&self.api, query, cursor).await?;
+        let page = search::songs_page(&self.api, query, cursor).await?;
         Ok(SearchPage {
             rows: page
                 .rows
