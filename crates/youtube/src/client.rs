@@ -10,7 +10,7 @@ use music::features::{CollectionRadio, PlaylistCovers, PlaylistVisibility, Radio
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Feed, Genre,
     GenreDetail, HomeFeed, MediaKind, MusicApi, Playlist, PlaylistDetail, RadioSeed, SUGGESTIONS,
-    SavedArtist, SkipSegment, Track, UserProfile, escape,
+    SavedArtist, SearchPage, SkipSegment, Track, UserProfile, escape,
 };
 use tokio::task::JoinSet;
 use ytmusic::YtMusic;
@@ -523,6 +523,66 @@ impl MusicApi for YouTubeClient {
             .into_iter()
             .map(|playlist| wire::playlist(playlist, false, false))
             .collect())
+    }
+
+    async fn search_tracks_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<Track>> {
+        let page = search::tracks_page(&self.api, query, cursor).await?;
+        Ok(SearchPage {
+            rows: page
+                .rows
+                .into_iter()
+                .enumerate()
+                .map(|(index, track)| wire::track(track, index as u32))
+                .collect(),
+            next: page.next,
+        })
+    }
+
+    async fn search_albums_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<Album>> {
+        let page = search::albums_page(&self.api, query, cursor).await?;
+        Ok(SearchPage {
+            rows: page.rows.into_iter().map(wire::album).collect(),
+            next: page.next,
+        })
+    }
+
+    /// YouTube Music lists its few artist matches on one page and offers no continuation, so
+    /// the pages after the first are always empty.
+    async fn search_artists_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<SavedArtist>> {
+        match cursor {
+            Some(_) => Ok(SearchPage::default()),
+            None => Ok(SearchPage::whole(
+                subscriptions::search(&self.api, query).await?,
+            )),
+        }
+    }
+
+    async fn search_playlists_page(
+        &self,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<SearchPage<Playlist>> {
+        let page = search::playlists_page(&self.api, query, cursor).await?;
+        Ok(SearchPage {
+            rows: page
+                .rows
+                .into_iter()
+                .map(|playlist| wire::playlist(playlist, false, false))
+                .collect(),
+            next: page.next,
+        })
     }
 
     async fn home(&self) -> Result<HomeFeed> {

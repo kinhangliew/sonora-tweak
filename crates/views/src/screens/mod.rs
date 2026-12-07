@@ -9,6 +9,7 @@ pub(crate) mod login;
 pub(crate) mod radio;
 pub(crate) mod releases;
 pub(crate) mod search;
+pub(crate) mod search_more;
 pub(crate) mod settings;
 pub(crate) mod song;
 pub(crate) mod user;

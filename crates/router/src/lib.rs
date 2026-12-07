@@ -376,6 +376,26 @@ impl SettingsTab {
     }
 }
 
+/// The kinds a search's "show all" lists beyond the best hits the search page shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchScope {
+    /// The songs column, the radio stations the search finds included.
+    Songs,
+    Artists,
+    /// The albums and playlists column, which lists one of the two at a time.
+    Releases,
+}
+
+impl SearchScope {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Songs => "songs",
+            Self::Artists => "artists",
+            Self::Releases => "releases",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Home,
@@ -392,6 +412,11 @@ pub enum Destination {
     /// The internet radio stations Sonora and the signed-in server keep.
     Radio,
     Search,
+    /// One kind of hit of `query`, a provider page at a time, opened from the search page.
+    SearchMore {
+        query: SharedString,
+        scope: SearchScope,
+    },
     Settings(SettingsPage),
     /// The equalizer's own settings page, opened from Sound.
     Equalizer,
@@ -414,9 +439,18 @@ impl From<&ui::Pin> for Destination {
 
 impl Destination {
     /// Whether the sidebar row leading to `self` is lit while `other` is open. Every settings page
-    /// lights the one Settings row, and every other row is lit only on its own page.
+    /// lights the one Settings row, a search of one kind lights the Search row, and every other
+    /// row is lit only on its own page.
     pub fn same_section(&self, other: &Destination) -> bool {
-        (self.in_settings() && other.in_settings()) || self == other
+        (self.in_settings() && other.in_settings()) || self.section() == other.section()
+    }
+
+    /// The page the sidebar leads to: the page itself, or the page a drill-in was opened from.
+    fn section(&self) -> Destination {
+        match self {
+            Destination::SearchMore { .. } => Destination::Search,
+            other => other.clone(),
+        }
     }
 
     /// Whether this destination is a settings page, the equalizer included.

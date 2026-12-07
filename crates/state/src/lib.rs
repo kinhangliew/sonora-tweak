@@ -36,6 +36,7 @@ mod requirements;
 mod scan;
 mod scrobble;
 mod search;
+mod search_more;
 mod session;
 mod settings;
 mod sheets;
@@ -99,6 +100,7 @@ pub use requirements::{Requirement, Requirements};
 pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, Search};
+pub use search_more::SearchMore;
 pub use session::{Failure, ProviderInfo, Session, SessionEvent, SessionState, Source};
 pub use settings::{
     AppSettings, ConnectName, DiscordBadge, DiscordName, FilterValue, FullscreenControlsAutohide,

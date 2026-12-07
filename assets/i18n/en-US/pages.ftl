@@ -183,6 +183,15 @@ search-saved =
        *[other] { $count } songs in Library
     }
 
+# the page a search's show all opens
+search-more-title = { $kind } for “{ $query }”
+search-more-open = Show all { $kind }
+search-more-previous = Previous
+search-more-next = Next
+search-more-page = Page { $page }
+search-more-end = No more results
+search-more-loading = Loading results…
+
 # song page
 song-eyebrow = Song
 song-view-album = View album

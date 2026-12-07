@@ -685,6 +685,25 @@ pub enum SearchPart {
     Playlists(Vec<Playlist>),
 }
 
+/// One page of a search of a single kind, with the cursor of the page that follows it.
+///
+/// The cursor is the provider's own token and means nothing to the app, which hands it back
+/// unchanged to ask for the next page. A provider that cannot page hands out its whole answer
+/// as one page with no cursor, and the `more` page of a search then shows what the search page
+/// already showed.
+#[derive(Debug, Default)]
+pub struct SearchPage<T> {
+    pub rows: Vec<T>,
+    pub next: Option<String>,
+}
+
+impl<T> SearchPage<T> {
+    /// Everything the search found, as the one page there is.
+    pub fn whole(rows: Vec<T>) -> Self {
+        Self { rows, next: None }
+    }
+}
+
 /// What one search found for every kind it looks for. Each kind keeps its own outcome, so a
 /// part the provider refused leaves the others standing.
 #[derive(Debug)]

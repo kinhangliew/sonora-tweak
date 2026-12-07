@@ -10,7 +10,7 @@ use gpui::{
 use i18n::t;
 use input::{SEARCH_CONTEXT, SearchQueue};
 use music::{Album, Playlist, SavedArtist, Track};
-use router::{Destination, navigate};
+use router::{Destination, SearchScope, navigate};
 use ui::Input;
 
 use crate::chrome::{Chrome, Sides};
@@ -21,7 +21,7 @@ use state::{
 use ui::ActiveTheme as _;
 use ui::{
     Activate, Button, Card, Cascade, Deck, Deselect, Dismiss, Dropdown, InlineLink, InlineLinks,
-    Pinnable, Popup, Room, Scrollbar, Scroller, SelectLeft, SelectNext, SelectPrevious,
+    Menu, Pinnable, Popup, Room, Scrollbar, Scroller, SelectLeft, SelectNext, SelectPrevious,
     SelectRight, Separator, Submit, Text, Theme, Unfold, VAST, clock, eyebrow, scrolled, snapped,
     tabular, vacant,
 };
@@ -52,7 +52,7 @@ use crate::shared::tracks::{PlaybackStatus, playback_status};
 type Play = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 #[derive(Clone)]
-enum HitMenu {
+pub(crate) enum HitMenu {
     Song(Box<Track>),
     Album(AlbumHit),
     Playlist(PlaylistHit),
@@ -63,7 +63,7 @@ enum HitMenu {
 impl HitMenu {
     /// The menu target of `hit`. A station has one only while it is still listed, since its
     /// menu changes and removes it.
-    fn of(hit: &Hit, cx: &App) -> Option<Self> {
+    pub(crate) fn of(hit: &Hit, cx: &App) -> Option<Self> {
         match hit {
             Hit::Station(station) => Sonora::global(cx)
                 .radio_stations
@@ -1109,8 +1109,12 @@ impl SearchView {
         title: SharedString,
         body: AnyElement,
         gutter: Pixels,
+        scope: Option<SearchScope>,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let query = self.search.read(cx).query().to_owned();
+        let opened = t!("search-more-open", kind = &title);
+
         div()
             .flex()
             .flex_col()
@@ -1120,12 +1124,39 @@ impl SearchView {
             .gap_1()
             .child(
                 div()
-                    .id(id)
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label(title.clone())
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .pl(gutter)
-                    .child(eyebrow(title, cx).pb_1()),
+                    .pr(gutter)
+                    .child(
+                        div()
+                            .id(id)
+                            .role(Role::Heading)
+                            .aria_level(2)
+                            .aria_label(title.clone())
+                            .min_w_0()
+                            .child(eyebrow(title, cx).pb_1()),
+                    )
+                    .when_some(scope, |this, scope| {
+                        this.child(
+                            Button::new(SharedString::from(format!("{id}-more")))
+                                .label(t!("common-show-all"))
+                                .name(opened)
+                                .small()
+                                .ghost()
+                                .on_click(move |_, _, cx| {
+                                    navigate(
+                                        Destination::SearchMore {
+                                            query: SharedString::from(query.clone()),
+                                            scope,
+                                        },
+                                        cx,
+                                    )
+                                }),
+                        )
+                    }),
             )
             .child(body)
             .into_any_element()
@@ -1157,7 +1188,15 @@ impl SearchView {
         };
         let body = self.deck(only, rail, None, title.clone(), window, cx);
 
-        self.shell(id, title, body, RAIL, cx)
+        let scope = match kind {
+            Kind::Song | Kind::Station => SearchScope::Songs,
+            Kind::Artist => SearchScope::Artists,
+            Kind::Album | Kind::Playlist => SearchScope::Releases,
+        };
+        // A column with nothing in it has nothing to show more of.
+        let more = (!self.seats(only, cx).is_empty()).then_some(scope);
+
+        self.shell(id, title, body, RAIL, more, cx)
     }
 
     fn browse(&self, gutter: Sides, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1390,7 +1429,7 @@ fn seat(kind: Kind) -> usize {
 
 /// Whether pressing the card of `hit` does anything. Only an artist the provider gave no id
 /// has no page to open.
-fn opens(hit: &Hit) -> bool {
+pub(crate) fn opens(hit: &Hit) -> bool {
     !matches!(hit, Hit::Artist(artist) if artist.id.is_none())
 }
 
@@ -1405,21 +1444,10 @@ fn pressed(
 
     move |_, window, cx| {
         hit.remember(cx);
-        me.update(cx, |this, cx| match &hit {
-            Hit::Song(track) => {
-                this.playback
-                    .update(cx, |playback, cx| playback.play_radio(track, cx));
-                this.leave_field(window, cx);
-            }
-            Hit::Artist(artist) => {
-                if let Some(id) = &artist.id {
-                    navigate(Destination::Artist(id.text().into()), cx);
-                }
-            }
-            Hit::Album(album) => navigate(Destination::Album(album.id.text().into()), cx),
-            Hit::Playlist(list) => navigate(Destination::Playlist(list.id.text().into()), cx),
-            Hit::Station(station) => {
-                tune_all(&station.track(), cx);
+        me.update(cx, |this, cx| {
+            press(&hit, &this.playback, cx);
+            // A song or a station started here hands the keyboard to the page.
+            if matches!(hit, Hit::Song(_) | Hit::Station(_)) {
                 this.leave_field(window, cx);
             }
         })
@@ -1441,6 +1469,40 @@ fn menu(
             cx.notify();
         })
         .ok();
+    }
+}
+
+/// The menu a right press on `target` opens, wherever a hit is listed. The search page and the
+/// page a search's "show all" opens both hand their menu over to this, so a hit offers the same
+/// choices in both.
+pub(crate) fn hit_menu(
+    target: &HitMenu,
+    playback: &Entity<Playback>,
+    items: &ItemMenu,
+    cx: &App,
+) -> Menu {
+    match target {
+        HitMenu::Song(track) => items.for_track(track, cx),
+        HitMenu::Album(hit) => album_menu(album_of(hit, cx), playback.clone(), items, cx),
+        HitMenu::Playlist(hit) => playlist_menu(playlist_of(hit, cx), playback.clone(), cx),
+        HitMenu::Artist(hit) => artist_menu(artist_of(hit, cx), playback.clone(), false, cx),
+        HitMenu::Station(listed) => station_menu(listed, cx),
+    }
+}
+
+/// What opening `hit` does, wherever it is listed: a song starts its radio and a station tunes
+/// in, while an album, an artist and a playlist open their page.
+pub(crate) fn press(hit: &Hit, playback: &Entity<Playback>, cx: &mut App) {
+    match hit {
+        Hit::Song(track) => playback.update(cx, |playback, cx| playback.play_radio(track, cx)),
+        Hit::Artist(artist) => {
+            if let Some(id) = &artist.id {
+                navigate(Destination::Artist(id.text().into()), cx);
+            }
+        }
+        Hit::Album(album) => navigate(Destination::Album(album.id.text().into()), cx),
+        Hit::Playlist(list) => navigate(Destination::Playlist(list.id.text().into()), cx),
+        Hit::Station(station) => tune_all(&station.track(), cx),
     }
 }
 
@@ -1691,22 +1753,7 @@ impl Render for SearchView {
         };
         let asked = !self.search.read(cx).query().trim().is_empty();
         let context_menu = self.context_menu.clone().map(|(target, position)| {
-            let menu = match target {
-                HitMenu::Song(track) => self.track_menu.for_track(&track, cx),
-                HitMenu::Album(hit) => album_menu(
-                    album_of(&hit, cx),
-                    self.playback.clone(),
-                    &self.track_menu,
-                    cx,
-                ),
-                HitMenu::Playlist(hit) => {
-                    playlist_menu(playlist_of(&hit, cx), self.playback.clone(), cx)
-                }
-                HitMenu::Artist(hit) => {
-                    artist_menu(artist_of(&hit, cx), self.playback.clone(), false, cx)
-                }
-                HitMenu::Station(listed) => station_menu(&listed, cx),
-            };
+            let menu = hit_menu(&target, &self.playback, &self.track_menu, cx);
 
             Popup::new(position, menu).on_close(cx.listener(|this, _, window, cx| {
                 this.context_menu = None;
