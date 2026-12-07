@@ -99,6 +99,13 @@ impl SearchMore {
     /// Opens the page for `query` and `kind`, reading its first page unless this page already
     /// holds that answer. Coming back from another page keeps where the reader was.
     pub fn open(&mut self, query: &str, kind: Kind, cx: &mut Context<Self>) {
+        if query.trim().is_empty() {
+            self.query.clear();
+            self.kind = kind;
+            self.forget();
+            cx.notify();
+            return;
+        }
         if self.query == query && self.kind == kind && !self.pages.is_empty() {
             return;
         }
