@@ -23,6 +23,9 @@ jobs:
   macos:
     name: macOS app bundle
     runs-on: macos-15
+    permissions:
+      # The run publishes its own disk image to the `fork` release.
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -91,15 +94,61 @@ jobs:
 
       - name: pack the bundle
         shell: bash
-        env:
-          LABEL: ${{ steps.meta.outputs.label }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          ditto -c -k --keepParent Sonora.app "dist/Sonora-$LABEL.zip"
+          mkdir -p dist staging
+
+          # The name stays the same from build to build, so the release's download link does
+          # too; the version is on the release itself and inside the bundle.
+          ditto -c -k --keepParent Sonora.app dist/Sonora-fork-macos-arm64.zip
+
+          cp -R Sonora.app staging/
+          ln -s /Applications staging/Applications
+          megabytes=$(du -ms staging | cut -f1)
+          hdiutil create \
+            -volname Sonora \
+            -srcfolder staging \
+            -size "$((megabytes + 128))m" \
+            -ov \
+            -format UDZO \
+            dist/Sonora-fork-macos-arm64.dmg
 
       - uses: actions/upload-artifact@v7
         with:
           name: sonora-macos
           path: dist/*
           if-no-files-found: error
+
+      # One release, `fork`, replaced on every build of main, so there is always one link to
+      # hand out. It stays a prerelease, which keeps it out of the repository's latest release.
+      - name: publish the release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LABEL: ${{ steps.meta.outputs.label }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag=fork
+          notes="$RUNNER_TEMP/notes.md"
+
+          cat > "$notes" <<NOTES
+          A build of \`main\` at \`${COMMIT:0:7}\`, made for Apple silicon and signed ad hoc.
+
+          - version: \`$LABEL\`
+          - built: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          Drag \`Sonora.app\` out of the disk image into Applications. The app is not
+          notarised, so open it once with a right click, or run
+          \`xattr -dr com.apple.quarantine /Applications/Sonora.app\`.
+          NOTES
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Fork build $LABEL" --notes-file "$notes"
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+              --title "Fork build $LABEL" --prerelease --notes-file "$notes" dist/*
+          fi
+
