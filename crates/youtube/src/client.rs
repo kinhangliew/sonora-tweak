@@ -561,12 +561,7 @@ impl MusicApi for YouTubeClient {
     ) -> Result<SearchPage<Track>> {
         let page = search::songs_page(&self.api, query, cursor).await?;
         Ok(SearchPage {
-            rows: page
-                .rows
-                .into_iter()
-                .enumerate()
-                .map(|(index, track)| wire::track(track, index as u32))
-                .collect(),
+            rows: page.rows.into_iter().map(wire::track).collect(),
             next: page.next,
         })
     }
