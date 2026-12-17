@@ -12,12 +12,13 @@ use i18n::t;
 use router::SearchScope;
 use state::{Hit, Kind, Playback, SearchMore, Sonora};
 use ui::{
-    Activate, ActiveTheme as _, Button, Card, Popup, Scrollbar, Scroller, SelectNext,
-    SelectPrevious, Text, eyebrow, vacant,
+    Activate, ActiveTheme as _, Button, Card, Label, Popup, Scrollbar, Scroller, SelectNext,
+    SelectPrevious, Text,
 };
 
 use crate::chrome::{Chrome, Sides};
-use crate::screens::search::{HitMenu, hit_card, hit_menu, noun, opens, press};
+use crate::screens::search::{HitMenu, hit_menu};
+use crate::shared::hits::{HitActions as _, HitCard as _, KindName as _};
 use crate::shared::menus::ItemMenu;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 use crate::shared::trouble;
@@ -124,10 +125,8 @@ impl SearchMoreView {
 
     /// Whether `hit` is the song loaded in the player now, playing or paused.
     fn current(&self, hit: &Hit) -> bool {
-        let Hit::Song(track) = hit else {
-            return false;
-        };
-        track.id.is_some() && track.id == self.playback_status.0
+        hit.plays()
+            .is_some_and(|id| Some(id) == self.playback_status.0)
     }
 
     fn move_by(&mut self, step: isize, cx: &mut Context<Self>) {
@@ -150,16 +149,15 @@ impl SearchMoreView {
         let Some(hit) = self.more.read(cx).rows().get(at).cloned() else {
             return;
         };
-        hit.remember(cx);
-        press(&hit, &self.playback, cx);
+        hit.enter(&self.playback, cx);
         cx.notify();
     }
 
     /// The row of one hit, with what a press and a right press do to it.
     fn row(&self, hit: &Hit, at: usize, total: usize, me: &WeakEntity<Self>, cx: &App) -> Card {
         let chosen = self.cursor == Some(at);
-        hit_card(hit, at, false, self.current(hit), cx)
-            .when(opens(hit), |card| card.press(pressed(hit, me)))
+        hit.card(at, false, self.current(hit), cx)
+            .when(hit.opens(), |card| card.press(pressed(hit, me)))
             .when_some(HitMenu::of(hit, cx), |card, target| {
                 card.menu(menu(target, me))
             })
@@ -175,7 +173,7 @@ impl SearchMoreView {
     fn header(&self, gutter: Pixels, cx: &Context<Self>) -> AnyElement {
         let kind = self.kind();
         let query = self.more.read(cx).query().to_owned();
-        let noun = noun(kind);
+        let noun = kind.noun();
         let title = t!("search-more-title", kind = &noun, query = &query);
         let chips = match self.scope {
             SearchScope::Releases => Some(
@@ -210,13 +208,9 @@ impl SearchMoreView {
             .gap_2()
             .px(gutter)
             .child(
-                div()
-                    .id("search-more-heading")
-                    .role(Role::Heading)
-                    .aria_level(2)
-                    .aria_label(title.clone())
-                    .min_w_0()
-                    .child(eyebrow(title, cx)),
+                Label::new(title)
+                    .eyebrow()
+                    .heading("search-more-heading", 2),
             )
             .children(chips)
             .into_any_element()
@@ -317,9 +311,10 @@ impl SearchMoreView {
         }
         if more.is_loading() && more.rows().is_empty() {
             return Some(
-                vacant(t!("search-more-loading"), cx)
+                div()
                     .flex_1()
                     .map(|this| gutter.pad(this))
+                    .child(Label::new(t!("search-more-loading")).vacant())
                     .into_any_element(),
             );
         }
@@ -400,8 +395,7 @@ fn pressed(
     let hit = hit.clone();
 
     move |_, _, cx| {
-        hit.remember(cx);
-        me.update(cx, |this, cx| press(&hit, &this.playback, cx))
+        me.update(cx, |this, cx| hit.enter(&this.playback, cx))
             .ok();
     }
 }
