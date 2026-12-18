@@ -8,7 +8,7 @@ use futures::{StreamExt as _, stream};
 use music::connect::Connect;
 use music::cover::{self, CoverLimits};
 use music::features::{
-    CollectionRadio, Comments, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio,
+    CollectionRadio, Comments, Dislikes, PlaylistCovers, PlaylistOrder, PlaylistVisibility, Radio,
     SkipSegments, SongPages,
 };
 use music::{
@@ -653,6 +653,24 @@ impl Comments for YouTubeClient {
             track_id.to_owned(),
             thread.to_owned(),
         ))
+    }
+}
+
+#[async_trait]
+impl Dislikes for YouTubeClient {
+    async fn set_disliked(&self, track_id: &str, disliked: bool) -> Result<()> {
+        let endpoint = match disliked {
+            true => "like/dislike",
+            false => "like/removelike",
+        };
+        self.api
+            .execute(
+                endpoint,
+                ytmusic::Client::Music,
+                serde_json::json!({ "target": { "videoId": track_id } }),
+            )
+            .await?;
+        Ok(())
     }
 }
 

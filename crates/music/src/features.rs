@@ -385,6 +385,13 @@ pub trait Reposts: Send + Sync {
     async fn set_reposted(&self, track_id: &str, reposted: bool) -> Result<()>;
 }
 
+/// The listener can dislike a track, or take the dislike back.
+#[async_trait]
+pub trait Dislikes: Send + Sync {
+    /// Marks a track as disliked, or clears the dislike when `disliked` is false.
+    async fn set_disliked(&self, track_id: &str, disliked: bool) -> Result<()>;
+}
+
 /// The provider draws how loud a track is along its length, as SoundCloud does under its
 /// player.
 #[async_trait]
@@ -522,6 +529,7 @@ impl Feature for dyn Comments {}
 impl Feature for dyn CommentLikes {}
 impl Feature for dyn CommentWriting {}
 impl Feature for dyn Reposts {}
+impl Feature for dyn Dislikes {}
 impl Feature for dyn Waveforms {}
 impl Feature for dyn SongPages {}
 impl Feature for Playcounts {}

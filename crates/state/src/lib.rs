@@ -40,6 +40,7 @@ mod queue;
 mod radio_stations;
 mod releases;
 mod remote;
+mod dislikes;
 mod reposts;
 mod requirements;
 mod scan;
@@ -115,6 +116,7 @@ pub use releases::{
     groups as release_groups,
 };
 pub use remote::{Remote, attach as attach_remote};
+pub use dislikes::Dislikes;
 pub use reposts::Reposts;
 pub use requirements::{Requirement, Requirements};
 pub use scan::Scan;
@@ -340,6 +342,8 @@ pub struct Sonora {
     pub releases: Entity<Releases>,
     /// The tracks the listener reposted to their followers.
     pub reposts: Entity<Reposts>,
+    /// The tracks the listener disliked during this session.
+    pub dislikes: Entity<Dislikes>,
     pub requirements: Entity<Requirements>,
     pub scan: Entity<Scan>,
     pub scrobbling: Entity<Scrobbling>,
@@ -479,6 +483,15 @@ pub fn init(
     let cover = cx.new(|cx| Cover::new(session.clone(), playback.clone(), io.clone(), cx));
     let portraits = cx.new(|cx| Portraits::new(session.clone(), io.clone(), cx));
     let reposts = cx.new(|cx| Reposts::new(session.clone(), io.clone(), cx));
+    let dislikes = cx.new(|cx| {
+        Dislikes::new(
+            session.clone(),
+            library.clone(),
+            playback.clone(),
+            io.clone(),
+            cx,
+        )
+    });
     let comments = cx.new(|cx| {
         Comments::new(
             playback.clone(),
@@ -562,6 +575,7 @@ pub fn init(
         control,
         comments,
         reposts,
+        dislikes,
         cover,
         devices,
         downloads,

@@ -593,6 +593,23 @@ impl ItemMenu {
                         reposts.update(cx, |reposts, cx| reposts.toggle(&id, cx));
                     })
             });
+        // a song of a provider that lets the listener dislike marks it disliked from here
+        let dislikes = Sonora::global(cx).dislikes.clone();
+        let dislike = track
+            .id
+            .clone()
+            .filter(|id| !many && dislikes.read(cx).can_dislike(id, cx))
+            .map(|id| {
+                let label = match dislikes.read(cx).disliked(&id) {
+                    true => t!("menu-undislike"),
+                    false => t!("menu-dislike"),
+                };
+                MenuItem::new("dislike", label)
+                    .icon("icons/heart-off.svg")
+                    .on_click(move |_, _, cx| {
+                        dislikes.update(cx, |dislikes, cx| dislikes.toggle(&id, cx));
+                    })
+            });
         let tiles = track_tiles(tracks, &ids, shelf, imported, pinnable, cx);
 
         sections(
@@ -604,6 +621,7 @@ impl ItemMenu {
                     .into_iter()
                     .chain(library_action)
                     .chain(repost)
+                    .chain(dislike)
                     .collect(),
                 vec![next, queue, last],
                 album.into_iter().chain(artist).chain(radio).collect(),
